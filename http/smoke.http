@@ -1,0 +1,265 @@
+### Smoke test: the whole life of one application, from sign-up to enrollment and the report.
+###
+### How to use: open this file in VS Code with the "REST Client" extension (humao.rest-client), or in a JetBrains IDE,
+### start the API (dotnet run --project src/OnlineSrs.Api --launch-profile http) and the database, then send the requests
+### from top to bottom. Each request reads what it needs from the earlier responses.
+### It needs the Development demo accounts (Seed__AdminPassword and Seed__DemoPassword in .env).
+### Replace the two passwords below with the values from your .env.
+### The intake dates are in 2030. If you run this later than 2030-08-01, change the dates in step 2.
+
+@baseUrl = http://localhost:5080/api
+@adminEmail = admin@srs.local
+@adminPassword = REPLACE_WITH_Seed__AdminPassword
+@registrarEmail = registrar@srs.local
+@registrarPassword = REPLACE_WITH_Seed__DemoPassword
+@applicantPassword = Smoke-Pass1
+
+### 0. Health (public)
+GET {{baseUrl}}/health
+
+###############################################################################
+### 1. Administrator: log in
+# @name adminLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{adminEmail}}", "password": "{{adminPassword}}" }
+
+###
+@adminToken = {{adminLogin.response.body.$.token}}
+
+### 2. Administrator: a department, a program with three required documents, and an intake (US-18, US-19)
+# @name department
+POST {{baseUrl}}/admin/departments
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "departmentName": "Smoke Department {{$randomInt 100000 999999}}" }
+
+###
+# @name program
+POST {{baseUrl}}/admin/programs
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "departmentId": {{department.response.body.$.departmentId}},
+  "programName": "Smoke Program {{$randomInt 100000 999999}}",
+  "durationYears": 4,
+  "minGrade12Result": 450
+}
+
+###
+PUT {{baseUrl}}/admin/programs/{{program.response.body.$.programId}}/requirements
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "documentTypeIds": [1, 3, 4] }
+
+###
+# @name intake
+POST {{baseUrl}}/admin/intakes
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "programId": {{program.response.body.$.programId}},
+  "academicYear": "2030/2031",
+  "startDate": "2030-09-01",
+  "applicationDeadline": "2030-08-01",
+  "capacity": 30
+}
+
+###
+@intakeId = {{intake.response.body.$.intakeId}}
+
+###############################################################################
+### 3. Applicant: register, log in, save the profile (US-01, US-02, US-03)
+# @name register
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Smoke Applicant",
+  "email": "smoke.{{$randomInt 100000 999999}}@example.com",
+  "nationalId": "SMOKE-{{$randomInt 100000 999999}}",
+  "password": "{{applicantPassword}}"
+}
+
+###
+# @name applicantLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{register.response.body.$.email}}", "password": "{{applicantPassword}}" }
+
+###
+@applicantToken = {{applicantLogin.response.body.$.token}}
+
+###
+GET {{baseUrl}}/lookups/regions/1/zones
+Authorization: Bearer {{applicantToken}}
+
+###
+PUT {{baseUrl}}/applicant/profile
+Authorization: Bearer {{applicantToken}}
+Content-Type: application/json
+
+{
+  "dateOfBirth": "2007-03-14",
+  "gender": "Female",
+  "phone": "+251911000000",
+  "zoneId": 1,
+  "previousSchool": "Bole Preparatory School",
+  "graduationYear": 2025,
+  "grade12Result": 540.5
+}
+
+### 4. Applicant: browse and apply (US-04, US-05)
+GET {{baseUrl}}/programs/open
+Authorization: Bearer {{applicantToken}}
+
+###
+# @name application
+POST {{baseUrl}}/applications
+Authorization: Bearer {{applicantToken}}
+Content-Type: application/json
+
+{ "intakeId": {{intakeId}} }
+
+###
+@applicationId = {{application.response.body.$.applicationId}}
+
+### 4b. Applying again is refused: 409 BR-01
+POST {{baseUrl}}/applications
+Authorization: Bearer {{applicantToken}}
+Content-Type: application/json
+
+{ "intakeId": {{intakeId}} }
+
+### 5. Applicant: submitting without documents is refused and lists what is missing (US-07)
+POST {{baseUrl}}/applications/{{applicationId}}/submit
+Authorization: Bearer {{applicantToken}}
+
+### 6. Applicant: upload the three required documents (US-06)
+PUT {{baseUrl}}/applications/{{applicationId}}/documents/1
+Authorization: Bearer {{applicantToken}}
+Content-Type: multipart/form-data; boundary=B
+
+--B
+Content-Disposition: form-data; name="file"; filename="grade12-certificate.pdf"
+Content-Type: application/pdf
+
+< ./sample/certificate.pdf
+--B--
+
+###
+PUT {{baseUrl}}/applications/{{applicationId}}/documents/3
+Authorization: Bearer {{applicantToken}}
+Content-Type: multipart/form-data; boundary=B
+
+--B
+Content-Disposition: form-data; name="file"; filename="national-id.pdf"
+Content-Type: application/pdf
+
+< ./sample/certificate.pdf
+--B--
+
+###
+PUT {{baseUrl}}/applications/{{applicationId}}/documents/4
+Authorization: Bearer {{applicantToken}}
+Content-Type: multipart/form-data; boundary=B
+
+--B
+Content-Disposition: form-data; name="file"; filename="photo.png"
+Content-Type: image/png
+
+< ./sample/photo.png
+--B--
+
+### 7. Applicant: submit (US-07). A notification is created (US-11).
+POST {{baseUrl}}/applications/{{applicationId}}/submit
+Authorization: Bearer {{applicantToken}}
+
+###
+GET {{baseUrl}}/notifications/unread-count
+Authorization: Bearer {{applicantToken}}
+
+###############################################################################
+### 8. Registrar: queue, open, verify every document (US-12, US-13)
+# @name registrarLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{registrarEmail}}", "password": "{{registrarPassword}}" }
+
+###
+@registrarToken = {{registrarLogin.response.body.$.token}}
+
+###
+GET {{baseUrl}}/registrar/applications?programId={{program.response.body.$.programId}}
+Authorization: Bearer {{registrarToken}}
+
+###
+# @name review
+POST {{baseUrl}}/registrar/applications/{{applicationId}}/open-review
+Authorization: Bearer {{registrarToken}}
+
+###
+PUT {{baseUrl}}/registrar/applications/{{applicationId}}/documents/{{review.response.body.$.application.documents[0].documentId}}/verification
+Authorization: Bearer {{registrarToken}}
+Content-Type: application/json
+
+{ "status": "Verified" }
+
+###
+PUT {{baseUrl}}/registrar/applications/{{applicationId}}/documents/{{review.response.body.$.application.documents[1].documentId}}/verification
+Authorization: Bearer {{registrarToken}}
+Content-Type: application/json
+
+{ "status": "Verified" }
+
+###
+PUT {{baseUrl}}/registrar/applications/{{applicationId}}/documents/{{review.response.body.$.application.documents[2].documentId}}/verification
+Authorization: Bearer {{registrarToken}}
+Content-Type: application/json
+
+{ "status": "Verified" }
+
+### 9. Registrar: approve (US-15, BR-03)
+POST {{baseUrl}}/registrar/applications/{{applicationId}}/approve
+Authorization: Bearer {{registrarToken}}
+
+###############################################################################
+### 10. Applicant: admission letter while Approved, then accept the seat (US-17, US-10)
+GET {{baseUrl}}/applications/{{applicationId}}/admission-letter
+Authorization: Bearer {{applicantToken}}
+
+###
+POST {{baseUrl}}/applications/{{applicationId}}/accept
+Authorization: Bearer {{applicantToken}}
+
+### 10b. The Enrolled application has a student ID and a timeline with every step (US-08)
+GET {{baseUrl}}/applications/{{applicationId}}
+Authorization: Bearer {{applicantToken}}
+
+### 10c. Declining an Enrolled application is refused: 409 BR-07
+POST {{baseUrl}}/applications/{{applicationId}}/decline
+Authorization: Bearer {{applicantToken}}
+
+###############################################################################
+### 11. Administrator: the report and its exports (US-21, US-22)
+GET {{baseUrl}}/admin/reports/applications?intakeId={{intakeId}}
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/admin/reports/applications/export?intakeId={{intakeId}}&format=csv
+Authorization: Bearer {{adminToken}}
+
+###
+GET {{baseUrl}}/admin/reports/applications/export?intakeId={{intakeId}}&format=pdf
+Authorization: Bearer {{adminToken}}
+
+### 12. Role check (BR-10): the applicant token is refused on an administrator endpoint, 403
+GET {{baseUrl}}/admin/reports/applications
+Authorization: Bearer {{applicantToken}}
