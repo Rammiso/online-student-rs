@@ -129,6 +129,26 @@ tests/OnlineSrs.Tests/      xUnit tests
 docs/                       implementation plan, traceability matrix, db-verify.sql, db/schema.sql
 ```
 
+## Team and contributions
+
+Group 2, Event-Driven Programming (Department of Software Engineering). Each part was committed and merged through its own branch.
+
+| Member | Part | Stories and rules |
+|---|---|---|
+| Musab Hassen | Project lead: repository, database (17 tables, constraints, seed data), security, workflow engine, seat and waitlist logic, registrar decisions, merges | US-10, US-15, US-16 (core), BR-03, BR-07, BR-08, BR-09 |
+| Yasin Husen | Authentication, accounts and health endpoint | US-01, US-02, US-20, BR-06, BR-10 |
+| Gifti Hussein | Admin setup, applicant profile and browsing | US-03, US-04, US-18, US-19 |
+| Barento Hashum | Applications, documents and notifications | US-05 to US-09, US-11, BR-01, BR-02, BR-04, BR-05 |
+| Hanan Umer | Registrar API, admission letter, reports, smoke test and traceability | US-12 to US-14, US-17, US-21, US-22 |
+
+## Documents
+
+- [API contract for the front end](docs/api-contract.md)
+- [Demo script](docs/demo-script.md)
+- [Implementation plan and decisions](docs/backend-implementation-plan.md)
+- [Traceability matrix](docs/traceability.md)
+- [Smoke test](http/smoke.http)
+
 ## Troubleshooting
 
 - **`docker: unknown command: docker compose`**: install the Compose plugin
